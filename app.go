@@ -111,6 +111,24 @@ func (a *App) SaveSettings(s Settings) {
 	}
 }
 
+// ImportCsqttLink разбирает ссылку csqtt://, применяет сервер, пароль и VK-хеши
+// к текущим настройкам, сохраняет их и возвращает обновлённую конфигурацию.
+func (a *App) ImportCsqttLink(raw string) (Settings, error) {
+	link, err := core.ParseCsqttLink(raw)
+	if err != nil {
+		return Settings{}, err
+	}
+	s := a.LoadSettings()
+	s.Server = link.PeerAddress()
+	s.Password = link.Password
+	if len(link.Hashes) > 0 {
+		s.VKLinks = strings.Join(link.Hashes, "\n")
+		s.VKHashMode = core.VKHashManual
+	}
+	a.SaveSettings(s)
+	return s, nil
+}
+
 func runDir() string { return filepath.Join(os.TempDir(), "csqtt") }
 
 func loadOrCreateDeviceID() (string, error) {

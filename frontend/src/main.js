@@ -16,6 +16,7 @@ const previewApp = {
     SetAutoStart: async () => {}, CheckVPN: async () => [], Diagnose: async () => {},
     Platform: async () => 'preview', IsConnected: async () => false,
     OpenVKAuth: async () => {}, ExtractVKToken: async (raw) => raw.trim(),
+    ImportCsqttLink: async () => previewSettings,
     Connect: async () => {
         setTimeout(() => previewEvents.get('status')?.('connected-vpn'), 700);
         return '';
@@ -448,6 +449,21 @@ window.addEventListener('DOMContentLoaded', async () => {
     syncTabs();
     await loadSettings();
     await refreshProfiles();
+    const importBtn = $('csqttLinkImport');
+    if (importBtn) {
+        importBtn.onclick = async () => {
+            const raw = $('csqttLink')?.value?.trim() || '';
+            if (!raw) return;
+            try {
+                const updated = await App().ImportCsqttLink(raw);
+                setFields(updated);
+                $('csqttLink').value = '';
+                appendLog(`✓ Импортирован сервер ${updated.server} из ссылки csqtt://`);
+            } catch (e) {
+                appendLog(`✕ Не удалось импортировать ссылку csqtt://: ${e}`);
+            }
+        };
+    }
     try { $('autostart').checked = await App().GetAutoStart(); } catch (e) { /* ignore */ }
 	try {
 		const platform = await App().Platform();

@@ -2,7 +2,11 @@
 
 package core
 
-import "strings"
+import (
+	"context"
+	"strings"
+	"time"
+)
 
 // Diagnostics собирает сетевую диагностику (маршруты, DNS, ping) для отправки
 // разработчику. Безопасно для запуска при активном VPN.
@@ -26,5 +30,10 @@ func Diagnostics() string {
 		b.WriteString(strings.TrimSpace(out))
 		b.WriteString("\n")
 	}
+	stunCtx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	b.WriteString("\n$ stun-nat-check\n")
+	b.WriteString(DiagnoseSTUN(stunCtx).String())
+	b.WriteString("\n")
 	return b.String()
 }

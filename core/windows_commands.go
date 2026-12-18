@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const windowsICMPFirewallRule = "CSQTT_ICMP_In"
+
 func psQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
 
 // Keep cleanup restricted to this installation, adapter and managed NRPT rules.
@@ -15,11 +17,12 @@ func windowsCleanupScript(target, adapter, display, comment string) string {
 		script += fmt.Sprintf("$target = %s\nGet-CimInstance Win32_Process -Filter \"Name='csqtt-client.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -eq $target } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\n", psQuote(target))
 	}
 	return script + fmt.Sprintf(`Get-DnsClientNrptRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq %s -or $_.Comment -eq %s } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force -ErrorAction SilentlyContinue }
+Remove-NetFirewallRule -DisplayName %s -ErrorAction SilentlyContinue
 foreach ($prefix in @('0.0.0.0/1','128.0.0.0/1','::/1','8000::/1')) {
     Get-NetRoute -DestinationPrefix $prefix -InterfaceAlias %s -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
 }
 Clear-DnsClientCache -ErrorAction SilentlyContinue
-`, psQuote(display), psQuote(comment), psQuote(adapter))
+`, psQuote(display), psQuote(comment), psQuote(windowsICMPFirewallRule), psQuote(adapter))
 }
 
 func windowsSplitScript(index string) (string, error) {
@@ -35,4 +38,14 @@ foreach ($prefix in $routes.Keys) {
     if ($null -eq $installed) { throw "Route verification failed: $prefix" }
 }
 `, n, n), nil
+}
+
+// windowsICMPFirewallScript разрешает входящий ICMPv4 Destination Unreachable
+// (тип 3: Port Unreachable для Valve SDR / CS2 / Dota 2 и PMTU Discovery).
+func windowsICMPFirewallScript(ruleName string) string {
+	q := psQuote(ruleName)
+	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+Remove-NetFirewallRule -DisplayName %s -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName %s -Direction Inbound -Protocol ICMPv4 -IcmpType 3 -Action Allow -Profile Any -ErrorAction Stop | Out-Null
+`, q, q)
 }

@@ -1,0 +1,80 @@
+package core
+
+import (
+	"context"
+	"encoding/binary"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+func startMockSTUNServer(t *testing.T, mappedIP net.IP, mappedPort int) string {
+	t.Helper()
+	pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, addr, err := pc.ReadFromUDP(buf)
+			if err != nil || n < stunHeaderSize {
+				return
+			}
+			resp := make([]byte, stunHeaderSize+12)
+			binary.BigEndian.PutUint16(resp[0:2], stunBindingSuccess)
+			binary.BigEndian.PutUint16(resp[2:4], 12)
+			binary.BigEndian.PutUint32(resp[4:8], stunMagicCookie)
+			copy(resp[8:20], buf[8:20])
+			binary.BigEndian.PutUint16(resp[20:22], stunAttrXorMappedAddr)
+			binary.BigEndian.PutUint16(resp[22:24], 8)
+			resp[24] = 0
+			resp[25] = 0x01
+			binary.BigEndian.PutUint16(resp[26:28], uint16(mappedPort)^uint16(stunMagicCookie>>16))
+			var cookie [4]byte
+			binary.BigEndian.PutUint32(cookie[:], stunMagicCookie)
+			ip4 := mappedIP.To4()
+			for i := 0; i < 4; i++ {
+				resp[28+i] = ip4[i] ^ cookie[i]
+			}
+			_, _ = pc.WriteToUDP(resp, addr)
+		}
+	}()
+	return pc.LocalAddr().String()
+}
+
+func TestDiagnoseSTUNConeNAT(t *testing.T) {
+	s1 := startMockSTUNServer(t, net.IPv4(203, 0, 113, 5), 51234)
+	s2 := startMockSTUNServer(t, net.IPv4(203, 0, 113, 5), 51234)
+	report := diagnoseSTUNWithServers(context.Background(), []string{s1, s2}, time.Second)
+	if !strings.Contains(report.NATType, "Cone NAT") {
+		t.Fatalf("expected Cone NAT, got %+v", report)
+	}
+	if report.MappedA != "203.0.113.5:51234" {
+		t.Fatalf("unexpected mapped address: %+v", report)
+	}
+}
+
+func TestDiagnoseSTUNSymmetricNAT(t *testing.T) {
+	s1 := startMockSTUNServer(t, net.IPv4(203, 0, 113, 5), 51234)
+	s2 := startMockSTUNServer(t, net.IPv4(203, 0, 113, 5), 51235)
+	report := diagnoseSTUNWithServers(context.Background(), []string{s1, s2}, time.Second)
+	if report.NATType != "Symmetric NAT" {
+		t.Fatalf("expected Symmetric NAT, got %+v", report)
+	}
+}
+
+func TestDiagnoseSTUNBlocked(t *testing.T) {
+	// Слушаем UDP-сокет, который никогда не отвечает.
+	pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	report := diagnoseSTUNWithServers(context.Background(), []string{pc.LocalAddr().String()}, 120*time.Millisecond)
+	if report.NATType != "UDP Blocked" {
+		t.Fatalf("expected UDP Blocked, got %+v", report)
+	}
+}

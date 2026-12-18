@@ -55,3 +55,23 @@ func TestBeforeCloseDefersOnlyWhileStopping(t *testing.T) {
 		t.Fatal("после остановки окно должно закрываться")
 	}
 }
+
+func TestImportCsqttLinkUpdatesAndPersistsSettings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	app := NewApp()
+	got, err := app.ImportCsqttLink("csqtt://add?v=2&host=203.0.113.10&peer=46010&password=my%40pass&hashes=abcdefghijklmnop1+abcdefghijklmnop2")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.Server != "203.0.113.10:46010" || got.Password != "my@pass" {
+		t.Fatalf("unexpected server/password: %+v", got)
+	}
+	if got.VKLinks != "abcdefghijklmnop1\nabcdefghijklmnop2" || got.VKHashMode != "manual" {
+		t.Fatalf("unexpected vk settings: %+v", got)
+	}
+	loaded := app.LoadSettings()
+	if loaded.Server != got.Server || loaded.Password != got.Password || loaded.VKLinks != got.VKLinks {
+		t.Fatalf("settings were not persisted: %+v", loaded)
+	}
+}

@@ -3,8 +3,10 @@
 package core
 
 import (
+	"context"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 func Diagnostics() string {
@@ -25,5 +27,10 @@ func Diagnostics() string {
 		report.WriteString(strings.TrimSpace(string(output)))
 		report.WriteString("\n")
 	}
+	stunCtx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	report.WriteString("\n$ stun-nat-check\n")
+	report.WriteString(DiagnoseSTUN(stunCtx).String())
+	report.WriteString("\n")
 	return report.String()
 }

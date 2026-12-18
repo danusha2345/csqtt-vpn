@@ -396,6 +396,9 @@ func (m *Manager) startSystemRouting(ctx context.Context, serverHost, excludesCS
 	}
 	m.routeMu.Unlock()
 	m.log("✓ Системные маршруты направлены в CSQTT")
+	if out, e := runHiddenContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", windowsICMPFirewallScript(windowsICMPFirewallRule)); e != nil {
+		m.log("⚠ Правило брандмауэра ICMP (%s) не добавлено: %v: %s", windowsICMPFirewallRule, e, strings.TrimSpace(out))
+	}
 
 	bypassUpstream := physDNS(ctx, ifIndex)
 	if bypassUpstream != "" {

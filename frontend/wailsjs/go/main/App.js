@@ -38,6 +38,10 @@ export function GetAutoStart() {
   return window['go']['main']['App']['GetAutoStart']();
 }
 
+export function ImportCsqttLink(arg1) {
+  return window['go']['main']['App']['ImportCsqttLink'](arg1);
+}
+
 export function InstallUpdate() {
   return window['go']['main']['App']['InstallUpdate']();
 }
