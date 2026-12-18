@@ -21,6 +21,8 @@ export function ExtractVKToken(arg1:string):Promise<string>;
 
 export function GetAutoStart():Promise<boolean>;
 
+export function ImportCsqttLink(arg1:string):Promise<main.Settings>;
+
 export function InstallUpdate():Promise<void>;
 
 export function IsConnected():Promise<boolean>;

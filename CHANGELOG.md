@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 2.1.20 — 2026-12-18
+
+- Импорт сервера по ссылкам `csqtt://connect?v=2&...`, `csqtt://add?v=2&...`,
+  `csqtt://server?v=2&...` и legacy `csqtt://password@host:port` прямо в GUI.
+- Windows: автоматическое правило брандмауэра `CSQTT_ICMP_In` (входящий ICMPv4
+  тип 3 — Port Unreachable и PMTU) для Valve SDR / CS2 / Dota 2 с очисткой при
+  отключении и восстановлении.
+- Диагностика: встроенная проверка STUN NAT (RFC 5389) в отчётах Windows, Linux
+  и macOS.
+- macOS: добавлен `utun` backend (`wireguard-go/tun`), маршрутизация, DNS через
+  `networksetup` и диагностика.
+- Linux: XDG-автозапуск (`~/.config/autostart/csqtt-vpn.desktop`), проверка
+  `CAP_NET_ADMIN` без полного root и готовый Polkit policy.
+- Bundled core остаётся 2.1.15; совместим с нашим сервером 2.1.11–2.1.18.
+
 ## 2.1.19 — 2026-10-09
 
 - Windows updater: GitLab и Forgejo используются как резервные источники при
