@@ -470,7 +470,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 		$('platform').textContent = String(platform || 'desktop').toUpperCase();
 		App().UpdateReady?.();
         initUpdater(platform);
-		if (platform === 'linux' || platform === 'darwin') $('autostart').closest('.toggle').hidden = true;
+		if (platform === 'darwin') $('autostart').closest('.toggle').hidden = true;
 	} catch (e) { /* ignore */ }
 });
 
