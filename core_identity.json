@@ -1,7 +1,7 @@
 {
-  "version": "2.1.18",
+  "version": "2.1.19",
   "sha256": {
-    "csqtt-client": "09cdbb0ad410f1bd5cc22d91893d267326e4686283f50611b9d8c187210b7f37",
-    "csqtt-client.exe": "812791712748f31eff7f5959d81b354bb3d87d19e82686a6a957c82ed17c3d96"
+    "csqtt-client": "61aaacf41af0fd06e0a3d4d3fe62fc7dff2652cc8c9295ef6932690602033321",
+    "csqtt-client.exe": "eb2ef6a705bcc8654955ac3040b71c6e2663ad117f7a666d1077e9048c3cb8b0"
   }
 }

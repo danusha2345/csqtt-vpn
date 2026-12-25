@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 2.1.21 — 2026-12-25
+
+- Обновлён встроенный Rust core (`csqtt-client`) с `2.1.15` до **`2.1.19`** (обработка VK `error_code=960`, списки TURN URI, SOCKS5 auth, фиксы реконнектов).
+- macOS: добавлена защита от утечки IPv6 (`::/1`, `8000::/1` + `netstat -rn -f inet6`), полные bypass-подсети VK (`87.240.0.0/16`, `93.186.224.0/19`) и обход `m.turnIPs`; fail-closed DNS с сохранением бэкапа (`0600` `darwin-dns.json`) и восстановлением + сбросом кэша (`dscacheutil`/`mDNSResponder`) в `stopSystemRouting` и `cleanupStale`; корректный разбор `excludesCSV` (`,` и `\n`).
+- macOS CI: добавлен GitHub Actions workflow `.github/workflows/macos.yml` для сборки `.app`/`.zip` (`arm64` и `amd64`).
+- Linux: `isElevated()` возвращён к проверке `euid == 0`; в `org.csqtt.vpn.policy` исправлен путь на `/usr/local/bin/CSQTT-VPN`, `auth_admin`, убран `allow_gui=true`; в `autostart_linux.go` экранируется `%`→`%%` и запрещена запись под root.
+- Диагностика STUN: разрешение через `LookupIPAddr(ctx)`, реальный egress IPv4 через `DialUDP`, таймаут 8 с и пометка VPN/direct режима.
+- Windows: правило `CSQTT_ICMP_In` ограничено интерфейсом `-InterfaceAlias 'CSQTT'` вместо `-Profile Any`.
+- Импорт `csqtt://`: запрещён при активном VPN/обновлении, отменяет отложенный `saveTimer`, пробрасывает ошибки сохранения; парсер принимает trailing `/` и отклоняет невалидный порт `web`.
+- Совместимость: сервер `danusha2345/csqtt-android` `2.1.11–2.1.19` (`CSQPX2`).
+
 ## 2.1.20 — 2026-12-18
 
 - Импорт сервера по ссылкам `csqtt://connect?v=2&...`, `csqtt://add?v=2&...`,

@@ -68,11 +68,12 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Install and test frontend
+      - name: Install, test, and build frontend
         working-directory: frontend
         run: |
           npm ci
           npm test
+          npm run build
 
       # Run Go tests BEFORE updating core_identity.json, because
       # TestBundledCoreIdentityWithoutExecutingBinary verifies the committed
