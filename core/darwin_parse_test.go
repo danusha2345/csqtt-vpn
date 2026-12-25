@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -74,7 +75,7 @@ func TestDarwinDNSBackupPersistenceAndRestoreArgs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat backup: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("backup mode = %#o, want 0600", info.Mode().Perm())
 	}
 
