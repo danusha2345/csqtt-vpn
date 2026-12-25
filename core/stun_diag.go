@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"time"
 )
 
@@ -18,6 +19,7 @@ const (
 	stunAttrXorMappedAddr   uint16 = 0x0020
 	stunHeaderSize                 = 20
 	stunDefaultProbeTimeout        = 2500 * time.Millisecond
+	stunOverallTimeout             = 8 * time.Second
 )
 
 var defaultSTUNServers = []string{
@@ -28,12 +30,12 @@ var defaultSTUNServers = []string{
 
 // STUNReport — результат диагностики NAT по RFC 5389.
 type STUNReport struct {
-	NATType  string
-	MappedA  string
-	MappedB  string
-	ServerA  string
-	ServerB  string
-	Details  string
+	NATType string
+	MappedA string
+	MappedB string
+	ServerA string
+	ServerB string
+	Details string
 }
 
 func (r STUNReport) String() string {
@@ -41,6 +43,25 @@ func (r STUNReport) String() string {
 		return fmt.Sprintf("STUN NAT: %s (%s)", r.NATType, r.Details)
 	}
 	return fmt.Sprintf("STUN NAT: %s", r.NATType)
+}
+
+type stunProbeResult struct {
+	server string
+	remote *net.UDPAddr
+	mapped *net.UDPAddr
+}
+
+func formatSTUNSection(ctx context.Context, vpnActive bool) string {
+	mode := "direct"
+	if vpnActive {
+		mode = "VPN active — measures tunnel egress, not direct ISP NAT"
+	}
+	return fmt.Sprintf("\n$ stun-nat-check [%s]\n%s\n", mode, DiagnoseSTUN(ctx).String())
+}
+
+func isInterfaceUp(name string) bool {
+	iface, err := net.InterfaceByName(name)
+	return err == nil && iface.Flags&net.FlagUp != 0
 }
 
 // DiagnoseSTUN определяет тип NAT, отправляя STUN Binding Request с одного
@@ -56,18 +77,14 @@ func diagnoseSTUNWithServers(ctx context.Context, servers []string, timeout time
 	}
 	defer conn.Close()
 
-	type probe struct {
-		server string
-		mapped *net.UDPAddr
-	}
-	var results []probe
+	var results []stunProbeResult
 	for _, srv := range servers {
-		if len(results) >= 2 {
+		if len(results) >= 2 || ctx.Err() != nil {
 			break
 		}
-		mapped, err := stunProbe(ctx, conn, srv, timeout)
+		remote, mapped, err := stunProbe(ctx, conn, srv, timeout)
 		if err == nil && mapped != nil {
-			results = append(results, probe{server: srv, mapped: mapped})
+			results = append(results, stunProbeResult{server: srv, remote: remote, mapped: mapped})
 		}
 	}
 
@@ -78,7 +95,21 @@ func diagnoseSTUNWithServers(ctx context.Context, servers []string, timeout time
 		}
 	}
 
-	localAddr, _ := conn.LocalAddr().(*net.UDPAddr)
+	var localIP net.IP
+	var localPort int
+	if localAddr, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+		localPort = localAddr.Port
+		if localAddr.IP != nil && !localAddr.IP.IsUnspecified() {
+			localIP = localAddr.IP.To4()
+		}
+	}
+	if localIP == nil {
+		localIP = localEgressIPv4(results[0].remote)
+	}
+	return classifySTUNResults(localIP, localPort, results)
+}
+
+func classifySTUNResults(localIP net.IP, localPort int, results []stunProbeResult) STUNReport {
 	first := results[0]
 	if len(results) == 1 {
 		return STUNReport{
@@ -90,9 +121,9 @@ func diagnoseSTUNWithServers(ctx context.Context, servers []string, timeout time
 	}
 
 	second := results[1]
-	if localAddr != nil && localAddr.IP != nil && !localAddr.IP.IsUnspecified() &&
-		first.mapped.IP.Equal(localAddr.IP) && first.mapped.Port == localAddr.Port &&
-		second.mapped.IP.Equal(localAddr.IP) && second.mapped.Port == localAddr.Port {
+	if localIP != nil && !localIP.IsUnspecified() && localPort > 0 &&
+		first.mapped.IP.Equal(localIP) && first.mapped.Port == localPort &&
+		second.mapped.IP.Equal(localIP) && second.mapped.Port == localPort {
 		return STUNReport{
 			NATType: "Open Internet (No NAT)",
 			ServerA: first.server,
@@ -124,34 +155,80 @@ func diagnoseSTUNWithServers(ctx context.Context, servers []string, timeout time
 	}
 }
 
-func stunProbe(ctx context.Context, conn *net.UDPConn, server string, timeout time.Duration) (*net.UDPAddr, error) {
-	remote, err := net.ResolveUDPAddr("udp4", server)
+func resolveSTUNServerIPv4(ctx context.Context, server string) (*net.UDPAddr, error) {
+	host, portStr, err := net.SplitHostPort(server)
 	if err != nil {
 		return nil, err
 	}
-	req, txID, err := buildSTUNBindingRequest()
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid STUN port %q", portStr)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		ip4 := ip.To4()
+		if ip4 == nil {
+			return nil, fmt.Errorf("STUN host %q is not IPv4", host)
+		}
+		return &net.UDPAddr{IP: ip4, Port: port}, nil
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, err
+	}
+	for _, ipAddr := range ips {
+		if ip4 := ipAddr.IP.To4(); ip4 != nil {
+			return &net.UDPAddr{IP: ip4, Port: port}, nil
+		}
+	}
+	return nil, fmt.Errorf("no IPv4 address for STUN host %q", host)
+}
+
+func localEgressIPv4(remote *net.UDPAddr) net.IP {
+	if remote == nil || remote.IP == nil || remote.IP.To4() == nil {
+		return nil
+	}
+	dialConn, err := net.DialUDP("udp4", nil, remote)
+	if err != nil {
+		return nil
+	}
+	defer dialConn.Close()
+	addr, ok := dialConn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.IP == nil {
+		return nil
+	}
+	return addr.IP.To4()
+}
+
+func stunProbe(ctx context.Context, conn *net.UDPConn, server string, timeout time.Duration) (*net.UDPAddr, *net.UDPAddr, error) {
+	resolveCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	remote, err := resolveSTUNServerIPv4(resolveCtx, server)
+	if err != nil {
+		return nil, nil, err
+	}
+	req, txID, err := buildSTUNBindingRequest()
+	if err != nil {
+		return nil, nil, err
 	}
 	deadline := time.Now().Add(timeout)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
 	}
 	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := conn.WriteToUDP(req, remote); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	buf := make([]byte, 512)
 	for {
 		n, _, err := conn.ReadFromUDP(buf)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		mapped, err := parseSTUNBindingResponse(buf[:n], txID)
 		if err == nil {
-			return mapped, nil
+			return remote, mapped, nil
 		}
 	}
 }

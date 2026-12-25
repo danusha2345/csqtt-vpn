@@ -78,3 +78,49 @@ func TestDiagnoseSTUNBlocked(t *testing.T) {
 		t.Fatalf("expected UDP Blocked, got %+v", report)
 	}
 }
+
+func TestClassifySTUNOpenInternet(t *testing.T) {
+	localIP := net.IPv4(198, 51, 100, 10)
+	localPort := 54321
+	mapped := &net.UDPAddr{IP: localIP, Port: localPort}
+	report := classifySTUNResults(localIP, localPort, []stunProbeResult{
+		{server: "s1", mapped: mapped},
+		{server: "s2", mapped: mapped},
+	})
+	if report.NATType != "Open Internet (No NAT)" {
+		t.Fatalf("expected Open Internet (No NAT), got %+v", report)
+	}
+}
+
+func TestLocalEgressIPv4AndResolveSTUNServer(t *testing.T) {
+	addr, err := resolveSTUNServerIPv4(context.Background(), "127.0.0.1:19302")
+	if err != nil {
+		t.Fatalf("resolveSTUNServerIPv4 literal: %v", err)
+	}
+	if !addr.IP.Equal(net.IPv4(127, 0, 0, 1)) || addr.Port != 19302 {
+		t.Fatalf("unexpected addr: %+v", addr)
+	}
+	egress := localEgressIPv4(addr)
+	if egress == nil || egress.IsUnspecified() {
+		t.Fatalf("expected non-unspecified egress IPv4, got %v", egress)
+	}
+	if _, err := resolveSTUNServerIPv4(context.Background(), "127.0.0.1:99999"); err == nil {
+		t.Fatal("expected error for invalid port")
+	}
+	if _, err := resolveSTUNServerIPv4(context.Background(), "[::1]:19302"); err == nil {
+		t.Fatal("expected error for IPv6 literal")
+	}
+}
+
+func TestFormatSTUNSectionLabelsMode(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	direct := formatSTUNSection(ctx, false)
+	if !strings.Contains(direct, "[direct]") {
+		t.Fatalf("expected direct label, got %q", direct)
+	}
+	vpn := formatSTUNSection(ctx, true)
+	if !strings.Contains(vpn, "[VPN active") {
+		t.Fatalf("expected VPN label, got %q", vpn)
+	}
+}

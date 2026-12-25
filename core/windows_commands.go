@@ -41,11 +41,12 @@ foreach ($prefix in $routes.Keys) {
 }
 
 // windowsICMPFirewallScript разрешает входящий ICMPv4 Destination Unreachable
-// (тип 3: Port Unreachable для Valve SDR / CS2 / Dota 2 и PMTU Discovery).
-func windowsICMPFirewallScript(ruleName string) string {
+// (тип 3: Port Unreachable для Valve SDR / CS2 / Dota 2 и PMTU Discovery) только на TUN-интерфейсе.
+func windowsICMPFirewallScript(ruleName, interfaceAlias string) string {
 	q := psQuote(ruleName)
+	alias := psQuote(interfaceAlias)
 	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
 Remove-NetFirewallRule -DisplayName %s -ErrorAction SilentlyContinue
-New-NetFirewallRule -DisplayName %s -Direction Inbound -Protocol ICMPv4 -IcmpType 3 -Action Allow -Profile Any -ErrorAction Stop | Out-Null
-`, q, q)
+New-NetFirewallRule -DisplayName %s -Direction Inbound -InterfaceAlias %s -Protocol ICMPv4 -IcmpType 3 -Action Allow -ErrorAction Stop | Out-Null
+`, q, q, alias)
 }

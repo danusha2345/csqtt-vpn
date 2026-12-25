@@ -102,18 +102,46 @@ func (a *App) LoadSettings() Settings {
 	return s
 }
 
+func (a *App) saveSettingsErr(s Settings) error {
+	p := configPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return fmt.Errorf("создание каталога настроек: %w", err)
+	}
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return fmt.Errorf("кодирование настроек: %w", err)
+	}
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		return fmt.Errorf("сохранение настроек: %w", err)
+	}
+	return nil
+}
+
 // SaveSettings сохраняет настройки (вызывается фронтендом при изменении).
 func (a *App) SaveSettings(s Settings) {
-	p := configPath()
-	_ = os.MkdirAll(filepath.Dir(p), 0o700)
-	if data, err := json.MarshalIndent(s, "", "  "); err == nil {
-		_ = os.WriteFile(p, data, 0o600)
+	if err := a.saveSettingsErr(s); err != nil && a.ctx != nil {
+		a.emitLog("⚠ " + err.Error())
 	}
 }
 
 // ImportCsqttLink разбирает ссылку csqtt://, применяет сервер, пароль и VK-хеши
 // к текущим настройкам, сохраняет их и возвращает обновлённую конфигурацию.
 func (a *App) ImportCsqttLink(raw string) (Settings, error) {
+	a.lifecycle.Lock()
+	defer a.lifecycle.Unlock()
+	a.mu.Lock()
+	blocked := a.connected || a.updating || a.closing
+	if !blocked && a.done != nil {
+		select {
+		case <-a.done:
+		default:
+			blocked = true
+		}
+	}
+	a.mu.Unlock()
+	if blocked {
+		return Settings{}, fmt.Errorf("импорт недоступен: VPN активен, приложение обновляется или закрывается")
+	}
 	link, err := core.ParseCsqttLink(raw)
 	if err != nil {
 		return Settings{}, err
@@ -125,7 +153,9 @@ func (a *App) ImportCsqttLink(raw string) (Settings, error) {
 		s.VKLinks = strings.Join(link.Hashes, "\n")
 		s.VKHashMode = core.VKHashManual
 	}
-	a.SaveSettings(s)
+	if err := a.saveSettingsErr(s); err != nil {
+		return Settings{}, err
+	}
 	return s, nil
 }
 

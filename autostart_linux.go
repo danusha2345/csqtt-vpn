@@ -20,7 +20,7 @@ func linuxAutoStartPath() (string, error) {
 }
 
 func formatDesktopEntry(execPath string) string {
-	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`").Replace(execPath)
+	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`, "`", "\\`", `%`, `%%`).Replace(execPath)
 	return fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Version=1.0
@@ -33,8 +33,10 @@ X-GNOME-Autostart-enabled=true
 `, escaped)
 }
 
-// SetAutoStart включает/выключает XDG-автозапуск в ~/.config/autostart/csqtt-vpn.desktop.
-func (a *App) SetAutoStart(v bool) error {
+func setLinuxAutoStart(v bool, euid int) error {
+	if v && euid == 0 {
+		return fmt.Errorf("автозапуск нельзя настраивать от root/sudo: запустите CSQTT VPN без sudo")
+	}
 	path, err := linuxAutoStartPath()
 	if err != nil {
 		return err
@@ -54,6 +56,11 @@ func (a *App) SetAutoStart(v bool) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(formatDesktopEntry(exe)), 0o644)
+}
+
+// SetAutoStart включает/выключает XDG-автозапуск в ~/.config/autostart/csqtt-vpn.desktop.
+func (a *App) SetAutoStart(v bool) error {
+	return setLinuxAutoStart(v, os.Geteuid())
 }
 
 // GetAutoStart сообщает, включён ли XDG-автозапуск на Linux.

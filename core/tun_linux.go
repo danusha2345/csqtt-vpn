@@ -23,11 +23,6 @@ const (
 	linuxTunMTU  = 1300
 )
 
-var linuxBypassCIDRs = []string{
-	"87.240.0.0/16", "93.186.224.0/19", "95.142.192.0/20", "95.213.0.0/18",
-	"94.100.176.0/20", "217.20.144.0/20", "217.69.128.0/20", "185.6.244.0/22",
-}
-
 type linuxTun struct{ file *os.File }
 
 func (t *linuxTun) Close() error { return t.file.Close() }
@@ -175,7 +170,7 @@ func (m *Manager) startSystemRouting(ctx context.Context, serverHost, excludesCS
 	if err := m.addLinuxBypass(serverIP + "/32"); err != nil {
 		return fmt.Errorf("bypass-route сервера: %w", err)
 	}
-	for _, cidr := range linuxBypassCIDRs {
+	for _, cidr := range vkBypassCIDRs {
 		if err := m.addLinuxBypass(cidr); err != nil {
 			return fmt.Errorf("bypass-route %s: %w", cidr, err)
 		}

@@ -6,13 +6,13 @@ import (
 	"context"
 	"os/exec"
 	"strings"
-	"time"
 )
 
 func Diagnostics() string {
 	commands := [][]string{
 		{"ifconfig"},
 		{"netstat", "-rn", "-f", "inet"},
+		{"netstat", "-rn", "-f", "inet6"},
 		{"scutil", "--dns"},
 		{"ping", "-c", "2", "-W", "2000", "1.1.1.1"},
 		{"ping", "-c", "2", "-W", "2000", "77.88.55.242"},
@@ -25,10 +25,8 @@ func Diagnostics() string {
 		report.WriteString(strings.TrimSpace(string(output)))
 		report.WriteString("\n")
 	}
-	stunCtx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	stunCtx, cancel := context.WithTimeout(context.Background(), stunOverallTimeout)
 	defer cancel()
-	report.WriteString("\n$ stun-nat-check\n")
-	report.WriteString(DiagnoseSTUN(stunCtx).String())
-	report.WriteString("\n")
+	report.WriteString(formatSTUNSection(stunCtx, activeDarwinVPN.Load() != nil))
 	return report.String()
 }

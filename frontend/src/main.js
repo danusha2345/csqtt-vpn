@@ -455,6 +455,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             const raw = $('csqttLink')?.value?.trim() || '';
             if (!raw) return;
             try {
+                if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
                 const updated = await App().ImportCsqttLink(raw);
                 setFields(updated);
                 $('csqttLink').value = '';

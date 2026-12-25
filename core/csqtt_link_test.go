@@ -28,6 +28,7 @@ func TestParseCsqttLinkAddAndServerAliases(t *testing.T) {
 	for _, raw := range []string{
 		"csqtt://add?v=2&host=vps.example&peer=46010&password=secret",
 		"csqtt://server?v=2&host=vps.example&peer=46010&password=secret",
+		"csqtt://connect/?v=2&host=vps.example&peer=46010&password=secret",
 	} {
 		link, err := ParseCsqttLink(raw)
 		if err != nil {
@@ -67,6 +68,10 @@ func TestParseCsqttLinkRejectsMalformed(t *testing.T) {
 		"https://example.com",
 		"csqtt://connect?v=3&host=1.2.3.4&peer=46000&password=secret",
 		"csqtt://connect?v=2&host=1.2.3.4&peer=0&password=secret",
+		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&web=0&password=secret",
+		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&web=abc&password=secret",
+		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&web=70000&password=secret",
+		"csqtt://connect/extra?v=2&host=1.2.3.4&peer=46000&password=secret",
 		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=secret&hashes=",
 		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=secret&hashes=short",
 		"csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=secret&hashes=" +

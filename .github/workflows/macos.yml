@@ -1,0 +1,238 @@
+name: macOS Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'frontend/**'
+      - 'wails.json'
+      - 'core_identity.json'
+      - 'build/darwin/**'
+      - 'build/appicon.png'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing GitHub release tag to upload macOS assets to (e.g. v2.1.20). Leave empty to build artifacts only.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build macOS (${{ matrix.arch }})
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            rust_target: aarch64-apple-darwin
+          - arch: amd64
+            rust_target: x86_64-apple-darwin
+
+    steps:
+      - name: Checkout csqtt-vpn
+        uses: actions/checkout@v7
+
+      # Clone outside $GITHUB_WORKSPACE so Go tests/tooling never scan csqtt-android.
+      # (actions/checkout restricts `path` to subpaths inside $GITHUB_WORKSPACE.)
+      - name: Checkout csqtt-android into runner temp
+        run: |
+          set -euo pipefail
+          rm -rf "${RUNNER_TEMP}/csqtt-android"
+          git clone --depth 1 https://github.com/danusha2345/csqtt-android.git "${RUNNER_TEMP}/csqtt-android"
+          echo "csqtt-android commit: $(git -C "${RUNNER_TEMP}/csqtt-android" rev-parse HEAD)"
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install and test frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+
+      # Run Go tests BEFORE updating core_identity.json, because
+      # TestBundledCoreIdentityWithoutExecutingBinary verifies the committed
+      # bin/csqtt-client* hashes against the repository's core_identity.json.
+      - name: Run Go tests and vet (native arm64)
+        if: matrix.arch == 'arm64'
+        run: |
+          go test -v ./...
+          go vet ./...
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: '1.97.1'
+          targets: ${{ matrix.rust_target }}
+
+      - name: Build csqtt-client (${{ matrix.rust_target }})
+        run: |
+          set -euo pipefail
+          cargo +1.97.1 build \
+            --manifest-path "${RUNNER_TEMP}/csqtt-android/rust-client/Cargo.toml" \
+            --release \
+            --locked \
+            --target "${{ matrix.rust_target }}"
+          CLIENT_BIN="${RUNNER_TEMP}/csqtt-android/rust-client/target/${{ matrix.rust_target }}/release/client"
+          test -f "${CLIENT_BIN}"
+          file "${CLIENT_BIN}"
+
+      - name: Update core_identity.json for macOS bundle
+        env:
+          CARGO_TOML: ${{ runner.temp }}/csqtt-android/rust-client/Cargo.toml
+          CLIENT_BIN: ${{ runner.temp }}/csqtt-android/rust-client/target/${{ matrix.rust_target }}/release/client
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import tomllib
+
+          cargo_path = pathlib.Path(os.environ["CARGO_TOML"])
+          client_path = pathlib.Path(os.environ["CLIENT_BIN"])
+          identity_path = pathlib.Path("core_identity.json")
+
+          with cargo_path.open("rb") as f:
+              cargo_data = tomllib.load(f)
+          version = cargo_data["package"]["version"]
+
+          digest = hashlib.sha256(client_path.read_bytes()).hexdigest()
+
+          identity = json.loads(identity_path.read_text(encoding="utf-8"))
+          identity["version"] = version
+          identity.setdefault("sha256", {})["csqtt-client"] = digest
+          identity_path.write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
+
+          print("Updated core_identity.json:")
+          print(identity_path.read_text(encoding="utf-8"))
+          PY
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
+
+      - name: Build Wails app (darwin/${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          "$(go env GOPATH)/bin/wails" build -platform "darwin/${{ matrix.arch }}"
+
+      - name: Package, ad-hoc sign, and archive macOS bundle
+        env:
+          ARCH: ${{ matrix.arch }}
+          CLIENT_BIN: ${{ runner.temp }}/csqtt-android/rust-client/target/${{ matrix.rust_target }}/release/client
+          CARGO_TOML: ${{ runner.temp }}/csqtt-android/rust-client/Cargo.toml
+        run: |
+          set -euo pipefail
+
+          VERSION="$(python3 -c 'import json; print(json.load(open("wails.json", encoding="utf-8"))["info"]["productVersion"])')"
+          CORE_VERSION="$(python3 -c 'import os, tomllib; print(tomllib.load(open(os.environ["CARGO_TOML"], "rb"))["package"]["version"])')"
+          ARCHIVE_STEM="CSQTT-VPN-${VERSION}-macos-${ARCH}"
+          STAGE_DIR="dist/${ARCHIVE_STEM}"
+          APP_DST="${STAGE_DIR}/CSQTT-VPN.app"
+
+          rm -rf "${STAGE_DIR}" "dist/${ARCHIVE_STEM}.zip" "dist/${ARCHIVE_STEM}.zip.sha256"
+          mkdir -p "${STAGE_DIR}"
+
+          APP_SRC="$(find build/bin -maxdepth 1 -type d -name '*.app' | head -n 1)"
+          if [ -z "${APP_SRC}" ]; then
+            echo "No .app bundle found in build/bin/" >&2
+            ls -la build/bin/ >&2 || true
+            exit 1
+          fi
+          echo "Found app bundle: ${APP_SRC}"
+
+          cp -R "${APP_SRC}" "${APP_DST}"
+          mkdir -p "${APP_DST}/Contents/MacOS/bin"
+          cp "${CLIENT_BIN}" "${APP_DST}/Contents/MacOS/bin/csqtt-client"
+          chmod 0755 "${APP_DST}/Contents/MacOS/bin/csqtt-client"
+
+          # Ad-hoc codesign so Apple Silicon macOS allows executing the bundle and core.
+          codesign --force --deep --sign - "${APP_DST}"
+          codesign --verify --deep --strict "${APP_DST}"
+
+          file "${APP_DST}/Contents/MacOS/CSQTT-VPN"
+          file "${APP_DST}/Contents/MacOS/bin/csqtt-client"
+
+          cat > "${STAGE_DIR}/README-macos.txt" <<EOF
+          CSQTT VPN ${VERSION} for macOS (${ARCH})
+          Bundled core: csqtt-client ${CORE_VERSION} (SHA-256 verified at runtime)
+
+          1. Gatekeeper (unsigned / ad-hoc signed build)
+             Remove the quarantine attribute after unzipping:
+               xattr -cr CSQTT-VPN.app
+
+          2. Privileges for utun / routing
+             Creating a utun interface and updating system routes requires root privileges:
+               sudo ./CSQTT-VPN.app/Contents/MacOS/CSQTT-VPN
+
+          Keep CSQTT-VPN.app intact — the core binary lives at:
+            CSQTT-VPN.app/Contents/MacOS/bin/csqtt-client
+          EOF
+
+          ditto -c -k --sequesterRsrc --keepParent "${STAGE_DIR}" "dist/${ARCHIVE_STEM}.zip"
+          (cd dist && shasum -a 256 "${ARCHIVE_STEM}.zip" > "${ARCHIVE_STEM}.zip.sha256")
+          cat "dist/${ARCHIVE_STEM}.zip.sha256"
+
+      - name: Upload macOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: csqtt-vpn-macos-${{ matrix.arch }}
+          path: |
+            dist/CSQTT-VPN-*-macos-${{ matrix.arch }}.zip
+            dist/CSQTT-VPN-*-macos-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Upload macOS assets to GitHub Release
+    needs: build
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: csqtt-vpn-macos-*
+          merge-multiple: true
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -la artifacts/
+          gh release upload "$RELEASE_TAG" \
+            artifacts/*.zip \
+            artifacts/*.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber

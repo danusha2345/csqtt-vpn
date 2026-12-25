@@ -28,11 +28,6 @@ const (
 	commandTimeout  = 15 * time.Second
 )
 
-var bypassCIDRs = []string{
-	"87.240.0.0/16", "93.186.224.0/19", "95.142.192.0/20", "95.213.0.0/18",
-	"94.100.176.0/20", "217.20.144.0/20", "217.69.128.0/20", "185.6.244.0/22",
-}
-
 func platformClientName() string { return "csqtt-client.exe" }
 
 func (m *Manager) platformClientArgs() []string { return []string{"--listen", innerListen} }
@@ -300,7 +295,7 @@ func (m *Manager) startSystemRouting(ctx context.Context, serverHost, excludesCS
 		return fmt.Errorf("bypass-route сервера %s: %w", serverIP, err)
 	}
 	m.log("• Добавляю bypass-маршруты сервера и TURN…")
-	for _, cidr := range bypassCIDRs {
+	for _, cidr := range vkBypassCIDRs {
 		network, mask, parseErr := cidrToRoute(cidr)
 		if parseErr == nil {
 			if err := m.setBypassRoute(ctx, network, mask, gw); err != nil {
@@ -396,7 +391,7 @@ func (m *Manager) startSystemRouting(ctx context.Context, serverHost, excludesCS
 	}
 	m.routeMu.Unlock()
 	m.log("✓ Системные маршруты направлены в CSQTT")
-	if out, e := runHiddenContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", windowsICMPFirewallScript(windowsICMPFirewallRule)); e != nil {
+	if out, e := runHiddenContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", windowsICMPFirewallScript(windowsICMPFirewallRule, tunName)); e != nil {
 		m.log("⚠ Правило брандмауэра ICMP (%s) не добавлено: %v: %s", windowsICMPFirewallRule, e, strings.TrimSpace(out))
 	}
 

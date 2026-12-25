@@ -72,7 +72,7 @@ func ParseCsqttLink(raw string) (CsqttLink, error) {
 }
 
 func parseCsqttLinkV2(u *url.URL) (CsqttLink, error) {
-	if u.User != nil || u.Port() != "" || u.Path != "" {
+	if u.User != nil || u.Port() != "" || (u.Path != "" && u.Path != "/") {
 		return CsqttLink{}, fmt.Errorf("некорректный формат ссылки csqtt v2")
 	}
 	if u.RawQuery == "" {
@@ -105,9 +105,11 @@ func parseCsqttLinkV2(u *url.URL) (CsqttLink, error) {
 
 	webPort := DefaultServerWebPort
 	if rawWeb, exists := params["web"]; exists && rawWeb != "" {
-		if parsedWeb, err := strconv.Atoi(decodeCsqttComponent(rawWeb)); err == nil && parsedWeb >= 1 && parsedWeb <= 65535 {
-			webPort = parsedWeb
+		parsedWeb, err := strconv.Atoi(decodeCsqttComponent(rawWeb))
+		if err != nil || parsedWeb < 1 || parsedWeb > 65535 {
+			return CsqttLink{}, fmt.Errorf("некорректный web-порт в ссылке csqtt")
 		}
+		webPort = parsedWeb
 	}
 
 	return CsqttLink{

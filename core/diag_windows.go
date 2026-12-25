@@ -5,7 +5,6 @@ package core
 import (
 	"context"
 	"strings"
-	"time"
 )
 
 // Diagnostics собирает сетевую диагностику (маршруты, DNS, ping) для отправки
@@ -30,10 +29,8 @@ func Diagnostics() string {
 		b.WriteString(strings.TrimSpace(out))
 		b.WriteString("\n")
 	}
-	stunCtx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	stunCtx, cancel := context.WithTimeout(context.Background(), stunOverallTimeout)
 	defer cancel()
-	b.WriteString("\n$ stun-nat-check\n")
-	b.WriteString(DiagnoseSTUN(stunCtx).String())
-	b.WriteString("\n")
+	b.WriteString(formatSTUNSection(stunCtx, isInterfaceUp(tunName)))
 	return b.String()
 }

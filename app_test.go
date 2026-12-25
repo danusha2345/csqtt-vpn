@@ -75,3 +75,36 @@ func TestImportCsqttLinkUpdatesAndPersistsSettings(t *testing.T) {
 		t.Fatalf("settings were not persisted: %+v", loaded)
 	}
 }
+
+func TestImportCsqttLinkRejectedWhileBusy(t *testing.T) {
+	const link = "csqtt://add?v=2&host=203.0.113.10&peer=46010&password=secret"
+	for _, state := range []string{"connected", "updating", "closing", "pending"} {
+		t.Run(state, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("APPDATA", t.TempDir())
+			app := NewApp()
+			app.connected = state == "connected"
+			app.updating = state == "updating"
+			app.closing = state == "closing"
+			if state == "pending" {
+				app.done = make(chan struct{})
+			}
+			if _, err := app.ImportCsqttLink(link); err == nil {
+				t.Fatalf("expected ImportCsqttLink to fail during %s", state)
+			}
+		})
+	}
+}
+
+func TestImportCsqttLinkPropagatesSaveError(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", blocker)
+	t.Setenv("APPDATA", blocker)
+	app := NewApp()
+	if _, err := app.ImportCsqttLink("csqtt://add?v=2&host=203.0.113.10&peer=46010&password=secret"); err == nil {
+		t.Fatal("expected SaveSettings write error to be propagated")
+	}
+}

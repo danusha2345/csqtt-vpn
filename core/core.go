@@ -26,6 +26,11 @@ const (
 	clientStopWait = 10 * time.Second
 )
 
+var vkBypassCIDRs = []string{
+	"87.240.0.0/16", "93.186.224.0/19", "95.142.192.0/20", "95.213.0.0/18",
+	"94.100.176.0/20", "217.20.144.0/20", "217.69.128.0/20", "185.6.244.0/22",
+}
+
 type Config struct {
 	Server        string
 	Password      string
